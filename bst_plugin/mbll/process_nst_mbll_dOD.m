@@ -97,8 +97,10 @@ function OutputFile = Run(sProcess, sInputs)
     [fnirs, fchannel_def, nirs_other, channel_def_other] = process_nst_mbll('filter_data_by_channel_type',good_nirs, good_channel_def, 'NIRS');
     
     % Apply MBLL
-    [nirs_hb, channels_hb] = process_nst_mbll('Compute',fnirs, fchannel_def, age, [], do_plp_corr, pvf, dpf_method); 
-    
+    [nirs_hb, channels_hb, warning_msg] = process_nst_mbll('Compute',fnirs, fchannel_def, age, [], do_plp_corr, pvf, dpf_method); 
+    if ~isempty(warning_msg)
+        bst_report('Warning',sProcess, sInputs,  warning_msg);
+    end
     % Re-add other channels that were not changed during MBLL
     [final_nirs, ChannelMat] = process_nst_mbll('concatenate_data',nirs_hb, channels_hb, nirs_other, channel_def_other);
 
