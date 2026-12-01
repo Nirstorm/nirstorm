@@ -103,20 +103,21 @@ function OutputFile = Run(sProcess, sInputs)
     [good_nirs, good_channel_def] = filter_bad_channels(sDataIn.F', ChanneMat, sDataIn.ChannelFlag);
     
     % Separate NIRS channels from others (NIRS_AUX etc.)                                                
-    [fnirs, fchannel_def, nirs_other, channel_def_other] = ...
-        filter_data_by_channel_type(good_nirs, good_channel_def, 'NIRS');
-    
+    [fnirs, fchannel_def, nirs_other, channel_def_other] =  filter_data_by_channel_type(good_nirs, good_channel_def, 'NIRS');
     
     if any(any(fnirs < 0))
         msg = 'Good channels contains negative values. Consider running NISTORM -> Set bad channels';
         bst_error(msg, '[Hb] quantification', 0);
-    return;
+        return;
     end
     
     
     % Apply MBLL
-    [nirs_hb, channels_hb] = Compute(fnirs, fchannel_def, age, dOD_params, do_plp_corr, pvf, dpf_method); 
-    
+    [nirs_hb, channels_hb, warning_msg] = Compute(fnirs, fchannel_def, age, dOD_params, do_plp_corr, pvf, dpf_method); 
+    if ~isempty(warning_msg)
+        bst_report('Warning',sProcess, sInputs,  warning_msg);
+    end
+
     % Re-add other channels that were not changed during MBLL
     [final_nirs, ChannelMat] = concatenate_data(nirs_hb, channels_hb, nirs_other, channel_def_other);
 
@@ -270,8 +271,7 @@ channel_def_concat.Channel = [channel_def_concat.Channel channel_def_supp.Channe
 end
 
 
-function [nirs_hb, channel_hb_def] = ...
-    Compute(nirs_sig, channel_def, age, dOD_params, do_plp_corr, pvf, dpf_method)
+function [nirs_hb, channel_hb_def, warning_msg] =  Compute(nirs_sig, channel_def, age, dOD_params, do_plp_corr, pvf, dpf_method)
 %% Apply MBLL to compute [HbO] & [HbR] from given nirs raw data
 % Args
 %    - nirs_sig: matrix of double, size: nb_samples x nb_channels
@@ -317,26 +317,31 @@ function [nirs_hb, channel_hb_def] = ...
 %                                          % channel ichan1)
 %           Channel(ichan3).Group = 'HbT'; 
 
-if nargin < 3
+if (nargin < 3 || isempty(age))
     age = 25;
 end
-
-if nargin < 5
+if nargin < 4 || isempty(dOD_params)
+    dOD_params = [];
+end
+if nargin < 5 
    do_plp_corr = 1; 
 end
-
 if nargin < 6
     pvf = 50;
 end
-
-dpf_method_choices = get_dpf_method_choices();
-
 if nargin < 7
-    dpf_method = dpf_method_choices.DUNCAN1996;
+    dpf_method =  get_dpf_method_choices().SCHOLKMANN2013;
 end
+
+warning_msg = '';
 
 [nirs_psig, pair_names, pair_loc, pair_indexes] = group_paired_channels(nirs_sig, channel_def);
 pair_distances = cpt_distances(channel_def.Channel, pair_indexes) .* 100; %convert to cm
+
+if any(pair_distances == 0)
+    warning_msg = sprintf('%d channels had a source-detector distance of 0. Using 0.8 cm instead. Check your sensors position and recompute the MBLL if this is invalid.', sum(pair_distances == 0));
+    pair_distances(pair_distances == 0) = 0.8;
+end
 
 nb_pairs = length(pair_names);
 nb_samples = size(nirs_sig, 1);
