@@ -57,17 +57,17 @@ function Comment = FormatComment(sProcess)
     % Comment = [ Comment ' C = ' sProcess.options.Contrast.Value ]; 
 end
 
-function OutputFiles = Run(sProcess, sInputs) 
+function OutputFiles = Run(sProcess, sInput) 
     OutputFiles = [];
         
     if isempty(sProcess.options.Contrast.Value)
        error('Empty contrast');
     end
      
-    if strcmp(sInputs.FileType, 'data')     % Imported data structure
+    if strcmp(sInput.FileType, 'data')     % Imported data structure
         glm_fit = in_bst_data(sInput.FileName);
-    elseif strcmp(sInputs.FileType, 'results') 
-        glm_fit = in_bst_results(sInputs.FileName, 1);
+    elseif strcmp(sInput.FileType, 'results') 
+        glm_fit = in_bst_results(sInput.FileName, 1);
     end
 
     if isfield(glm_fit, 'SurfaceFile') && ~isempty(glm_fit.SurfaceFile)
@@ -77,13 +77,13 @@ function OutputFiles = Run(sProcess, sInputs)
         surface_data = 0;
         B = glm_fit.F';
     end
-    covB = glm_fit.beta_cov;
-    edf = glm_fit.edf;        
-    reg_names = glm_fit.reg_names;
-    mse_res = glm_fit.mse_residuals;
+
+    covB    = glm_fit.beta_cov;
+    edf     = glm_fit.edf;        
+    reg_names   = glm_fit.reg_names;
+    mse_res     = glm_fit.mse_residuals;
     
     nb_regressors = size(B,1);
-    nb_positions = size(B,2);
     
     % exctract the constrast vector. 
     if( strcmp( sProcess.options.Contrast.Value(1),'[') && strcmp( sProcess.options.Contrast.Value(end),']') )
@@ -122,7 +122,7 @@ function OutputFiles = Run(sProcess, sInputs)
             %Find the position of the regressor            
             ind = find(strcmp(reg_names,evt_name));
             if( isempty(ind) || ~isnumeric(evt_coef) )
-               bst_report('Error', sProcess, sInputs, [ 'Event ' evt_name ' has not been found']);
+               bst_report('Error', sProcess, sInput, [ 'Event ' evt_name ' has not been found']);
                return;
             end
             
@@ -130,7 +130,7 @@ function OutputFiles = Run(sProcess, sInputs)
         end
 
         if isempty(C)
-            bst_report('Error', sProcess, sInputs, 'The format of the constrast vector (eg [-1 1] ) is not recognized');
+            bst_report('Error', sProcess, sInput, 'The format of the constrast vector (eg [-1 1] ) is not recognized');
             return
         end
    end
@@ -154,7 +154,7 @@ function OutputFiles = Run(sProcess, sInputs)
         con_std = sqrt(mse_res .* con_cov);
     end                             
     % Formating a readable comment such as -Rest +Task
-    comment =  strrep(sInputs(1).Comment, ' fitted model' , ' | contrast ');
+    comment =  strrep(sInput.Comment, ' fitted model' , ' | contrast ');
     contrast = '';
     for i=1:nb_regressors
         if ( C(i) < 0)
@@ -173,24 +173,16 @@ function OutputFiles = Run(sProcess, sInputs)
     end    
     comment = [comment ' '  contrast];
     
-%     iStudy = sInputs.iStudy;    
-%     [tmp, iSubject] = bst_get('Subject', sInputs(1).SubjectName);
-%     [sStudyIntra, iStudyIntra] = bst_get('AnalysisIntraStudy', iSubject);
-%     [ChannelFile] = bst_get('ChannelFileForStudy', iStudy);
-%     [tmp, iChannelStudy] = bst_get('ChannelForStudy', iStudyIntra);
-%     db_set_channel(iChannelStudy, ChannelFile, 0, 0);
-%     output_fn = bst_process('GetNewFilename', fileparts(sStudyIntra.FileName), 'pdata_ttest_matrix');
-
     extra_output.contrast_name = contrast;
     extra_output.Std = con_std';
     extra_output.edf = edf;
     extra_output.DisplayUnits = glm_fit.DisplayUnits;
     
-    sStudy = bst_get('Study', sInputs(1).iStudy);
+    sStudy = bst_get('Study', sInput.iStudy);
 
     if surface_data
         [sStudy, ResultFile] = nst_bst_add_surf_data(con_mat', 1, [], 'surf_glm_con', comment, ...
-                                                     sInputs(1), sStudy, 'GLM - specify contrast', glm_fit.SurfaceFile, ...
+                                                     sInput, sStudy, 'GLM - specify contrast', glm_fit.SurfaceFile, ...
                                                      0, extra_output);
         OutputFiles{end+1} = ResultFile;
     else
@@ -219,7 +211,7 @@ function OutputFiles = Run(sProcess, sInputs)
         sDataOut.FileName = file_short(glm_fn);
         bst_save(glm_fn, sDataOut, 'v7');
         % Register in database
-        db_add_data(sInputs(1).iStudy, glm_fn, sDataOut);
+        db_add_data(sInput.iStudy, glm_fn, sDataOut);
         OutputFiles{end+1} = glm_fn;
     end
 
