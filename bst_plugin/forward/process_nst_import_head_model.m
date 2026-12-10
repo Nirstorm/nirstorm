@@ -205,11 +205,32 @@ function [Gain, error_message, warning_message] = Compute(OPTIONS)
     iNIRS         = channel_find(sChannels, 'NIRS');
     sChannelsNIRS = sChannels(iNIRS);
 
-    % find used wavelentgh 
+    % find used wavelength 
     wavelengths = unique({sChannelsNIRS.Group});
     wavelengths = cellfun( @(x) str2double(x(3:end)), wavelengths) ;
 
-    % Load montage informations
+    % Load 'sources' position (along the cortex, or the 3D grid)
+    if strcmp(OPTIONS.HeadModelType, 'surface')
+        voronoi_bst  = in_mri_bst(OPTIONS.VoronoiFile);
+        voronoi      = voronoi_bst.Cube;
+        voronoi_mask = (voronoi > 0) & ~isnan(voronoi);
+
+        sCortex      = in_tess_bst(OPTIONS.CortexFile);
+        nb_nodes     = size(sCortex.Vertices, 1);
+    else
+        % Convert the grid to MRI coordinates
+        GridLoc = OPTIONS.GridLoc;
+        grid2mri_interp = grid_interp_mri_seeg(GridLoc, sMri);
+
+        % compute volume equivalent of voronoi
+        [voronoi_mask, voronoi] = find(grid2mri_interp);
+        nb_nodes             = size(GridLoc, 1);
+    end
+
+    % Initialize gain matrix
+    Gain            = nan(length(iNIRS), nb_nodes * 3);
+
+    % Load montage information
     montage_info    = nst_montage_info_from_bst_channels(sChannelsNIRS);
     src_locs        = montage_info.src_pos;
     src_ids         = montage_info.src_ids;
@@ -218,7 +239,6 @@ function [Gain, error_message, warning_message] = Compute(OPTIONS)
     nb_sources      = size(src_locs, 1);
     nb_dets         = size(det_locs, 1);
     
-
     % Ensure that all the nirs sensors are on the head
     allLoc = [src_locs ; det_locs];
     ChanLocPrj = channel_project_scalp(sHead.Vertices, allLoc);
@@ -231,26 +251,7 @@ function [Gain, error_message, warning_message] = Compute(OPTIONS)
     % Find closest head vertices (for which we have fluence data)    
     [src_hvidx, det_hvidx] = get_head_vertices_closest_to_optodes(sMri, sHead, src_locs, det_locs);
     
-    if strcmp(OPTIONS.HeadModelType, 'surface')
-        % Get Voronoi
-        voronoi_bst = in_mri_bst(OPTIONS.VoronoiFile);
-        voronoi     = voronoi_bst.Cube;
-        voronoi_mask = (voronoi > 0) & ~isnan(voronoi);
 
-        sCortex = in_tess_bst(OPTIONS.CortexFile);
-        nb_nodes             = size(sCortex.Vertices, 1);
-    else
-
-        % Convert the grid to MRI coordinates
-        GridLoc = OPTIONS.GridLoc;
-        grid2mri_interp = grid_interp_mri_seeg(GridLoc, sMri);
-        
-        % compute volume equivalent of voronoi
-        [voronoi_mask, voronoi] = find(grid2mri_interp);
-        nb_nodes             = size(GridLoc, 1);
-    end
-
-    Gain            = nan(length(iNIRS), nb_nodes * 3);
 
     % Load fluence data from local .brainstorm folder (download if not available)
     local_cache_dir = bst_fullfile(nst_get_local_user_dir(),  'fluence', nst_protect_fn_str(sMri.Comment));
@@ -283,7 +284,7 @@ function [Gain, error_message, warning_message] = Compute(OPTIONS)
     separations = process_nst_separations('Compute', sChannelsNIRS);
 
     % Compute sensitivity matrix (volume) and interpolate on cortical surface
-    % using Voronoi partitionning
+    % using Voronoi partitioning
     bst_progress('start', 'Sensitivity computation','Interpolate sensitivities on cortex...', 1, length(sChannelsNIRS));
     
     sensitivity_surf = zeros(nb_nodes, length(sChannels));
